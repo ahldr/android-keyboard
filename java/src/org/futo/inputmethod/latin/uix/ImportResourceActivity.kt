@@ -61,13 +61,10 @@ import org.futo.inputmethod.latin.uix.settings.ScreenTitleWithIcon
 import org.futo.inputmethod.latin.uix.settings.ScrollableList
 import org.futo.inputmethod.latin.uix.settings.Tip
 import org.futo.inputmethod.latin.uix.settings.pages.DevAutoAcceptThemeImport
-import org.futo.inputmethod.latin.uix.settings.useDataStore
+import org.futo.inputmethod.latin.uix.settings.DataStoreCacheProvider
 import org.futo.inputmethod.latin.uix.theme.StatusBarColorSetter
-import org.futo.inputmethod.latin.uix.theme.ThemeOption
-import org.futo.inputmethod.latin.uix.theme.UixThemeWrapper
+import org.futo.inputmethod.latin.uix.theme.UixThemeAuto
 import org.futo.inputmethod.latin.uix.theme.ZipThemes
-import org.futo.inputmethod.latin.uix.theme.getThemeOption
-import org.futo.inputmethod.latin.uix.theme.orDefault
 import org.futo.inputmethod.latin.utils.Dictionaries
 import org.futo.inputmethod.latin.utils.SubtypeLocaleUtils
 import org.futo.inputmethod.latin.utils.ZipFileHelper
@@ -640,7 +637,6 @@ sealed class ItemBeingImported {
 }
 
 class ImportResourceActivity : ComponentActivity() {
-    private val themeOption: MutableState<ThemeOption?> = mutableStateOf(null)
     private val itemBeingImported: MutableState<ItemBeingImported?> = mutableStateOf(null)
     private var uri: Uri? = null
 
@@ -885,10 +881,8 @@ class ImportResourceActivity : ComponentActivity() {
 
     private fun updateContent() {
         setContent {
-            themeOption.value?.let { themeOption ->
-                val themeIdx = useDataStore(key = THEME_KEY.key, default = themeOption.key)
-                val theme: ThemeOption = getThemeOption(this, themeIdx.value) ?: themeOption
-                UixThemeWrapper(theme.obtainColors(LocalContext.current)) {
+            DataStoreCacheProvider {
+                UixThemeAuto {
                     StatusBarColorSetter()
                     Surface(
                         modifier = Modifier.fillMaxSize(),
@@ -978,8 +972,6 @@ class ImportResourceActivity : ComponentActivity() {
             }
         }
 
-        val key = getSetting(THEME_KEY)
-        this.themeOption.value = getThemeOption(this, key).orDefault(this)
     }
 }
 

@@ -369,6 +369,9 @@ val THEME_KEY = SettingsKey(
     default = ""
 )
 
+val SYSTEM_LIGHT_THEME_KEY = SettingsKey(stringPreferencesKey("systemLightTheme"), "")
+val SYSTEM_DARK_THEME_KEY = SettingsKey(stringPreferencesKey("systemDarkTheme"), "")
+
 val USE_SYSTEM_VOICE_INPUT = SettingsKey(
     key = booleanPreferencesKey("useSystemVoiceInput"),
     default = false

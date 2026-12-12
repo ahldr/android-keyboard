@@ -4,15 +4,18 @@ import android.content.Context
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.runBlocking
 import okio.ByteString.Companion.encodeUtf8
 import org.futo.inputmethod.dictionarypack.MD5Calculator
 import org.futo.inputmethod.latin.uix.KeyboardColorScheme
+import org.futo.inputmethod.latin.uix.SYSTEM_DARK_THEME_KEY
+import org.futo.inputmethod.latin.uix.SYSTEM_LIGHT_THEME_KEY
 import org.futo.inputmethod.latin.uix.THEME_KEY
+import org.futo.inputmethod.latin.uix.dataStore
 import org.futo.inputmethod.latin.uix.actions.throwIfDebug
-import org.futo.inputmethod.latin.uix.getSetting
-import org.futo.inputmethod.latin.uix.setSetting
 import org.futo.inputmethod.latin.uix.settings.pages.DevAutoAcceptThemeImport
+import org.futo.inputmethod.latin.uix.theme.presets.DynamicSystemTheme
 import org.futo.inputmethod.latin.uix.theme.serialization.JsonZipTheme
 import org.futo.inputmethod.latin.uix.theme.serialization.SerializableJsonTheme
 import org.futo.inputmethod.latin.uix.theme.serialization.SerializableTheme
@@ -204,15 +207,8 @@ object ZipThemes {
 
         invalidateCache(custom(id))
 
-        val setting = custom(id).toSetting()
-        val currTheme = context.getSetting(THEME_KEY)
-        if(currTheme.trimEnd('_') == setting || DevAutoAcceptThemeImport) {
-            runBlocking {
-                context.setSetting(
-                    THEME_KEY,
-                    setting + if(currTheme.endsWith('_')) "" else "_"
-                )
-            }
+        runBlocking {
+            refreshSelection(context, custom(id), selectWhenFixed = DevAutoAcceptThemeImport)
         }
 
         updateCount.intValue += 1
@@ -329,19 +325,44 @@ object ZipThemes {
             r
         }
 
-    fun delete(context: Context, name: ThemeFileName) {
-        if(name.location != ThemeLocation.Custom) throw IllegalArgumentException("Cannot delete non-custom themes")
-        val file = File(customThemesDir(context), "${name.name}.zip")
-        if(!file.isFile) return
+    private val systemThemeKeys = listOf(SYSTEM_LIGHT_THEME_KEY.key, SYSTEM_DARK_THEME_KEY.key)
 
-        // Don't stay on a theme being deleted!
-        val currTheme = context.getSetting(THEME_KEY)
-        if(currTheme.trimEnd('_') == "custom${name.name}") {
-            runBlocking { context.setSetting(THEME_KEY, defaultThemeOption(context).key) }
+    suspend fun refreshSelection(context: Context, name: ThemeFileName, selectWhenFixed: Boolean) {
+        val themeKey = name.toSetting()
+        context.dataStore.edit { preferences ->
+            val active = preferences[THEME_KEY.key].orEmpty()
+            val activeKey = active.ifEmpty { defaultThemeOption(context).key }
+            if (active.trimEnd('_') == themeKey ||
+                (selectWhenFixed && activeKey != DynamicSystemTheme.key)
+            ) {
+                preferences[THEME_KEY.key] = themeKey + if (active.endsWith('_')) "" else "_"
+            }
+            systemThemeKeys.forEach { key ->
+                val selected = preferences[key].orEmpty()
+                if (selected.trimEnd('_') == themeKey) {
+                    preferences[key] = themeKey + if (selected.endsWith('_')) "" else "_"
+                }
+            }
         }
+    }
 
-        file.delete()
+    fun delete(context: Context, name: ThemeFileName) {
+        if (name.location != ThemeLocation.Custom) throw IllegalArgumentException("Cannot delete non-custom themes")
+        val file = File(customThemesDir(context), "${name.name}.zip")
+        if (!file.delete()) return
+
         invalidateCache(name)
+        runBlocking {
+            context.dataStore.edit { preferences ->
+                val themeKey = name.toSetting()
+                if (preferences[THEME_KEY.key]?.trimEnd('_') == themeKey) {
+                    preferences[THEME_KEY.key] = defaultThemeOption(context).key
+                }
+                systemThemeKeys.forEach { key ->
+                    if (preferences[key]?.trimEnd('_') == themeKey) preferences.remove(key)
+                }
+            }
+        }
         updateCount.intValue += 1
     }
 }

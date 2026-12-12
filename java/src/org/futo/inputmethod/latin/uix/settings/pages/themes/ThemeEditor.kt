@@ -84,9 +84,6 @@ import org.futo.inputmethod.latin.uix.ExampleListener
 import org.futo.inputmethod.latin.uix.KeyboardLayoutPreview
 import org.futo.inputmethod.latin.uix.LocalKeyboardScheme
 import org.futo.inputmethod.latin.uix.LocalThemeProvider
-import org.futo.inputmethod.latin.uix.THEME_KEY
-import org.futo.inputmethod.latin.uix.getSetting
-import org.futo.inputmethod.latin.uix.setSetting
 import org.futo.inputmethod.latin.uix.settings.DataStoreItem
 import org.futo.inputmethod.latin.uix.settings.SettingSliderForDataStoreItem
 import org.futo.inputmethod.latin.uix.theme.CustomThemeBuilderConfiguration
@@ -429,18 +426,7 @@ internal fun ThemeEditor(
                 )
             }
             withContext(Dispatchers.Main) {
-                if (context.getSetting(THEME_KEY).endsWith("_")) {
-                    context.setSetting(
-                        THEME_KEY.key,
-                        "custom$name"
-                    )
-                } else {
-                    context.setSetting(
-                        THEME_KEY.key,
-                        "custom${name}_"
-                    )
-                }
-
+                ZipThemes.refreshSelection(context, ZipThemes.custom(name), selectWhenFixed = true)
                 navController.navigateUp()
             }
         }

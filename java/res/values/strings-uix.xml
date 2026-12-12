@@ -169,6 +169,12 @@
     <string name="theme_hotdog">Hot Dog</string>
     <string name="theme_high_contrast_yellow">High Contrast Yellow</string>
     <string name="theme_dev">Construction Theme</string>
+    <string name="theme_follow_system">Follow system</string>
+    <string name="theme_system_light">Light theme</string>
+    <string name="theme_system_dark">Dark theme</string>
+    <string name="theme_choose_system_light">Choose a theme for Android light mode</string>
+    <string name="theme_choose_system_dark">Choose a theme for Android dark mode</string>
+    <string name="theme_system_default">Use default</string>
     <string name="theme_dynamic_system">Dynamic Auto</string>
     <string name="theme_dynamic_dark">Dynamic Dark</string>
     <string name="theme_dynamic_light">Dynamic Light</string>
