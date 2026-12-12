@@ -1,9 +1,18 @@
 package org.futo.inputmethod.latin.uix.theme
 
 import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
 import androidx.annotation.StringRes
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.futo.inputmethod.latin.R
 import org.futo.inputmethod.latin.uix.KeyboardColorScheme
+import org.futo.inputmethod.latin.uix.SYSTEM_DARK_THEME_KEY
+import org.futo.inputmethod.latin.uix.SYSTEM_LIGHT_THEME_KEY
+import org.futo.inputmethod.latin.uix.THEME_KEY
+import org.futo.inputmethod.latin.uix.dataStore
+import org.futo.inputmethod.latin.uix.getSettingBlocking
 import org.futo.inputmethod.latin.uix.actions.BugInfo
 import org.futo.inputmethod.latin.uix.actions.BugViewerState
 import org.futo.inputmethod.latin.uix.theme.presets.AMOLEDDarkPurple
@@ -27,6 +36,7 @@ import org.futo.inputmethod.latin.uix.theme.presets.Sunflower
 import org.futo.inputmethod.latin.uix.theme.presets.VoiceInputTheme
 import org.futo.inputmethod.latin.uix.theme.presets.DevTheme
 import org.futo.inputmethod.latin.uix.theme.presets.HighContrastYellow
+import java.io.File
 
 data class ThemeOption(
     val dynamic: Boolean,
@@ -71,30 +81,61 @@ fun defaultThemeOption(context: Context): ThemeOption =
     if(context.resources.getBoolean(R.bool.use_dev_styling)) {
         DevTheme
     } else {
-        if(DynamicSystemTheme.available(context)) {
+        if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             DynamicSystemTheme
         } else {
             DefaultDarkScheme
         }
     }
 
-fun getThemeOption(context: Context, key: String): ThemeOption? {
+data class ThemeSelection(val key: String, val lightKey: String, val darkKey: String) {
+    fun resolve(context: Context, configuration: Configuration = context.resources.configuration): ThemeOption {
+        val theme = getThemeOption(key).orDefault(context)
+        if (theme != DynamicSystemTheme) return theme
+
+        val light = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_NO
+        val overrideKey = if (light) lightKey else darkKey
+        return getThemeOption(overrideKey, fallback = DynamicSystemTheme)
+            ?.takeIf { it != DynamicSystemTheme && it.available(context) }
+            ?: DynamicSystemTheme
+    }
+}
+
+fun Context.getThemeSelection() = ThemeSelection(
+    getSettingBlocking(THEME_KEY),
+    getSettingBlocking(SYSTEM_LIGHT_THEME_KEY),
+    getSettingBlocking(SYSTEM_DARK_THEME_KEY)
+)
+
+fun Context.getThemeSelectionFlow() = dataStore.data.map { preferences ->
+    ThemeSelection(
+        preferences[THEME_KEY.key] ?: THEME_KEY.default,
+        preferences[SYSTEM_LIGHT_THEME_KEY.key] ?: SYSTEM_LIGHT_THEME_KEY.default,
+        preferences[SYSTEM_DARK_THEME_KEY.key] ?: SYSTEM_DARK_THEME_KEY.default
+    )
+}.distinctUntilChanged()
+
+fun getThemeOption(key: String, fallback: ThemeOption? = null): ThemeOption? {
     return ThemeOptions[key] ?: run {
         return ZipThemes.ThemeFileName.fromSetting(key)?.let { name ->
             ThemeOption(
                 dynamic = false,
                 key = key,
                 name = 0,
-                available = { true },
+                available = {
+                    name.location != ZipThemes.ThemeLocation.Custom ||
+                            File(ZipThemes.customThemesDir(it), "${name.name}.zip").isFile
+                },
                 obtainColors = {
                     try {
-                        ZipThemes.loadScheme(context, name)
+                        ZipThemes.loadScheme(it, name)
                     } catch(e: Exception) {
                         BugViewerState.pushBug(BugInfo(
                             name = "Theme $name",
                             details = e.toString(),
                         ))
-                        defaultThemeOption(context).obtainColors(it)
+                        (fallback ?: defaultThemeOption(it)).obtainColors(it)
                     }
                 }
             )

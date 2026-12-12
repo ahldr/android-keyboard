@@ -14,10 +14,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import org.futo.inputmethod.latin.uix.KeyboardColorScheme
 import org.futo.inputmethod.latin.uix.LocalKeyboardScheme
+import org.futo.inputmethod.latin.uix.SYSTEM_DARK_THEME_KEY
+import org.futo.inputmethod.latin.uix.SYSTEM_LIGHT_THEME_KEY
 import org.futo.inputmethod.latin.uix.THEME_KEY
 import org.futo.inputmethod.latin.uix.actions.compatEmojiTypeface
 import org.futo.inputmethod.latin.uix.findActivity
@@ -115,11 +118,14 @@ fun ThemeOption?.ensureAvailable(context: Context): ThemeOption? {
 fun UixThemeAuto(content: @Composable () -> Unit) {
     val context = LocalContext.current
 
-    val themeIdx = useDataStoreValue(THEME_KEY)
-
-    val theme: ThemeOption = getThemeOption(context, themeIdx).orDefault(context)
-
-    val colors = remember(theme.key) { theme.obtainColors(context) }
+    val configuration = LocalConfiguration.current
+    val selection = ThemeSelection(
+        useDataStoreValue(THEME_KEY),
+        useDataStoreValue(SYSTEM_LIGHT_THEME_KEY),
+        useDataStoreValue(SYSTEM_DARK_THEME_KEY)
+    )
+    val theme = selection.resolve(context, configuration)
+    val colors = remember(context, theme.key, configuration.uiMode) { theme.obtainColors(context) }
 
     UixThemeWrapper(colorScheme = colors, content)
 }

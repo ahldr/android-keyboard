@@ -73,7 +73,6 @@ import org.futo.inputmethod.latin.uix.KeyHintsSetting
 import org.futo.inputmethod.latin.uix.KeyboardColorScheme
 import org.futo.inputmethod.latin.uix.SUGGESTION_BLACKLIST
 import org.futo.inputmethod.latin.uix.SettingsKey
-import org.futo.inputmethod.latin.uix.THEME_KEY
 import org.futo.inputmethod.latin.uix.UixManager
 import org.futo.inputmethod.latin.uix.actions.CanThrowIfDebug
 import org.futo.inputmethod.latin.uix.createInlineSuggestionsRequest
@@ -87,9 +86,10 @@ import org.futo.inputmethod.latin.uix.isDirectBootUnlocked
 import org.futo.inputmethod.latin.uix.safeKeyboardPadding
 import org.futo.inputmethod.latin.uix.setSetting
 import org.futo.inputmethod.latin.uix.theme.ThemeOption
+import org.futo.inputmethod.latin.uix.theme.ThemeSelection
 import org.futo.inputmethod.latin.uix.theme.applyWindowColors
-import org.futo.inputmethod.latin.uix.theme.getThemeOption
-import org.futo.inputmethod.latin.uix.theme.orDefault
+import org.futo.inputmethod.latin.uix.theme.getThemeSelection
+import org.futo.inputmethod.latin.uix.theme.getThemeSelectionFlow
 import org.futo.inputmethod.latin.uix.theme.presets.DefaultDarkScheme
 import org.futo.inputmethod.latin.utils.JniUtils
 import org.futo.inputmethod.updates.scheduleUpdateCheckingJob
@@ -204,6 +204,8 @@ class LatinIME : InputMethodServiceCompose(), LatinIMELegacy.SuggestionStripCont
 
     val sizingCalculator = KeyboardSizingCalculator(this, uixManager)
 
+    private lateinit var themeSelection: ThemeSelection
+    private var themeNightMode = Configuration.UI_MODE_NIGHT_UNDEFINED
     private var activeThemeOption: ThemeOption? = null
     private val activeColorScheme = mutableStateOf(DefaultDarkScheme.obtainColors(this))
     private var pendingRecreateKeyboard: Boolean = false
@@ -297,12 +299,17 @@ class LatinIME : InputMethodServiceCompose(), LatinIMELegacy.SuggestionStripCont
         }
     }
 
-    private fun updateColorsIfDynamicChanged() {
-        if(activeThemeOption?.dynamic == true) {
-            val currColors = colorScheme
-            val nextColors = activeThemeOption!!.obtainColors(this)
+    private fun refreshThemeIfNeeded() {
+        val themeOption = themeSelection.resolve(this)
+        val nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val nightModeChanged = nightMode != themeNightMode
+        themeNightMode = nightMode
+        val themeChanged = themeOption.key != activeThemeOption?.key
+        if (themeChanged || themeOption.dynamic || nightModeChanged) {
+            val nextColors = themeOption.obtainColors(this)
+            activeThemeOption = themeOption
 
-            if(currColors.differsFrom(nextColors)) {
+            if (themeChanged || colorScheme.differsFrom(nextColors)) {
                 updateDrawableProvider(nextColors)
                 recreateKeyboard()
                 return
@@ -398,12 +405,11 @@ class LatinIME : InputMethodServiceCompose(), LatinIMELegacy.SuggestionStripCont
 
         Subtypes.addDefaultSubtypesIfNecessary(this)
 
-        getSettingBlocking(THEME_KEY).let {
-            val themeOption = getThemeOption(this, it).orDefault(this@LatinIME)
-
-            activeThemeOption = themeOption
-            activeColorScheme.value = themeOption.obtainColors(this@LatinIME)
-        }
+        themeNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        themeSelection = getThemeSelection()
+        val themeOption = themeSelection.resolve(this)
+        activeThemeOption = themeOption
+        activeColorScheme.value = themeOption.obtainColors(this)
 
         imeManager.onCreate()
         latinIMELegacy.onCreate()
@@ -412,13 +418,12 @@ class LatinIME : InputMethodServiceCompose(), LatinIMELegacy.SuggestionStripCont
         launchJob { uixManager.showUpdateNoticeIfNeeded() }
 
         launchJob {
-            getSettingFlow(THEME_KEY).collect {
-                val themeOption = getThemeOption(this@LatinIME, it).orDefault(this@LatinIME)
+            getThemeSelectionFlow().collect {
+                themeSelection = it
+                val themeOption = it.resolve(this@LatinIME)
 
                 activeThemeOption = themeOption
-                activeColorScheme.value = themeOption.obtainColors(this@LatinIME)
-
-                updateDrawableProvider(activeColorScheme.value)
+                updateDrawableProvider(themeOption.obtainColors(this@LatinIME))
                 invalidateKeyboard()
             }
         }
@@ -527,6 +532,7 @@ class LatinIME : InputMethodServiceCompose(), LatinIMELegacy.SuggestionStripCont
         updateNavigationBarVisibility()
         latinIMELegacy.onConfigurationChanged(newConfig)
         super.onConfigurationChanged(newConfig)
+        refreshThemeIfNeeded()
         uixManager.updateLocaleOnCfgChanged()
     }
 
@@ -630,7 +636,7 @@ class LatinIME : InputMethodServiceCompose(), LatinIMELegacy.SuggestionStripCont
         imeManager.onStartInput()
         latinIMELegacy.onStartInputView(info, restarting)
         lifecycleScope.launch { uixManager.showUpdateNoticeIfNeeded() }
-        updateColorsIfDynamicChanged()
+        refreshThemeIfNeeded()
         uixManager.updateEmojiTranslationsIfNeeded()
     }
 
@@ -654,7 +660,7 @@ class LatinIME : InputMethodServiceCompose(), LatinIMELegacy.SuggestionStripCont
     override fun onWindowShown() {
         super.onWindowShown()
         latinIMELegacy.onWindowShown()
-        updateColorsIfDynamicChanged()
+        refreshThemeIfNeeded()
     }
 
     override fun onWindowHidden() {

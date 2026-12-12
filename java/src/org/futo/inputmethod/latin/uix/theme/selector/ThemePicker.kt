@@ -8,6 +8,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,19 +27,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -46,24 +51,24 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.futo.inputmethod.latin.R
 import org.futo.inputmethod.latin.uix.KeyBordersSetting
 import org.futo.inputmethod.latin.uix.KeyboardBackground
 import org.futo.inputmethod.latin.uix.KeyboardColorScheme
+import org.futo.inputmethod.latin.uix.SYSTEM_DARK_THEME_KEY
+import org.futo.inputmethod.latin.uix.SYSTEM_LIGHT_THEME_KEY
 import org.futo.inputmethod.latin.uix.THEME_KEY
 import org.futo.inputmethod.latin.uix.actions.BugInfo
 import org.futo.inputmethod.latin.uix.actions.BugViewerState
-import org.futo.inputmethod.latin.uix.setSetting
 import org.futo.inputmethod.latin.uix.settings.ScreenTitle
 import org.futo.inputmethod.latin.uix.settings.SettingToggleDataStore
 import org.futo.inputmethod.latin.uix.settings.useDataStore
 import org.futo.inputmethod.latin.uix.theme.ZipThemes
 import org.futo.inputmethod.latin.uix.theme.ThemeOption
 import org.futo.inputmethod.latin.uix.theme.ThemeOptionKeys
+import org.futo.inputmethod.latin.uix.theme.ThemeSelection
 import org.futo.inputmethod.latin.uix.theme.Typography
 import org.futo.inputmethod.latin.uix.theme.UixThemeWrapper
 import org.futo.inputmethod.latin.uix.theme.defaultThemeOption
@@ -71,9 +76,8 @@ import org.futo.inputmethod.latin.uix.theme.getThemeOption
 import org.futo.inputmethod.latin.uix.theme.presets.AMOLEDDarkPurple
 import org.futo.inputmethod.latin.uix.theme.presets.ClassicMaterialDark
 import org.futo.inputmethod.latin.uix.theme.presets.DefaultLightScheme
-import org.futo.inputmethod.latin.uix.theme.presets.DynamicDarkTheme
-import org.futo.inputmethod.latin.uix.theme.presets.DynamicLightTheme
 import org.futo.inputmethod.latin.uix.theme.presets.DynamicSystemTheme
+import org.futo.inputmethod.latin.uix.theme.presets.systemThemeDefault
 import org.futo.inputmethod.latin.uix.theme.presets.VoiceInputTheme
 import org.futo.inputmethod.updates.openURI
 
@@ -195,7 +199,7 @@ fun ZipThemePreview(name: ZipThemes.ThemeFileName, isSelected: Boolean, modifier
     val loading = remember { mutableStateOf(true) }
     val scheme = remember { mutableStateOf<KeyboardColorScheme>(defaultThemeOption(context).obtainColors(context)) }
 
-    LaunchedEffect(name) {
+    LaunchedEffect(name, ZipThemes.updateCount.intValue) {
         loading.value = true
         scheme.value = defaultThemeOption(context).obtainColors(context)
         withContext(Dispatchers.Default) {
@@ -226,9 +230,10 @@ fun ZipThemePreview(name: ZipThemes.ThemeFileName, isSelected: Boolean, modifier
 @Preview
 @Composable
 fun DynamicThemePreview(isSelected: Boolean = false, onClick: () -> Unit = { }) {
+    val context = LocalContext.current
     Box {
         ThemePreview(
-            DynamicLightTheme,
+            systemThemeDefault(context, light = true),
             isSelected = isSelected,
             onClick = onClick,
             overrideName = stringResource(DynamicSystemTheme.name),
@@ -244,7 +249,7 @@ fun DynamicThemePreview(isSelected: Boolean = false, onClick: () -> Unit = { }) 
             })
         )
         ThemePreview(
-            DynamicDarkTheme,
+            systemThemeDefault(context, light = false),
             isSelected = isSelected,
             onClick = onClick,
             overrideName = stringResource(DynamicSystemTheme.name),
@@ -323,14 +328,30 @@ fun VisitThemeStoreButton(short: Boolean = false) {
 fun ThemePicker(onDeleteCustomTheme: (String) -> Unit, onCustomTheme: () -> Unit) {
     val context = LocalContext.current
 
-    val currentTheme = useDataStore(THEME_KEY.key, "").value.trimEnd('_')
+    val activeTheme = useDataStore(THEME_KEY.key, THEME_KEY.default)
+    val lightTheme = useDataStore(SYSTEM_LIGHT_THEME_KEY.key, SYSTEM_LIGHT_THEME_KEY.default)
+    val darkTheme = useDataStore(SYSTEM_DARK_THEME_KEY.key, SYSTEM_DARK_THEME_KEY.default)
+    val followsSystem = activeTheme.value.ifEmpty { defaultThemeOption(context).key } == DynamicSystemTheme.key
+    var editingLight by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val editedTheme = if (followsSystem) {
+        editingLight?.let { if (it) lightTheme else darkTheme }
+    } else {
+        null
+    }
+    val currentTheme = (editedTheme?.value ?: activeTheme.value).trimEnd('_')
+    val selectTheme: (String) -> Unit = { key ->
+        (editedTheme ?: activeTheme).setValue(key)
+        editingLight = null
+    }
+    val effectiveTheme = ThemeSelection(activeTheme.value, lightTheme.value, darkTheme.value)
+        .resolve(context, LocalConfiguration.current)
 
     val isInspecting = LocalInspectionMode.current
     val availableThemeOptions = remember {
         ThemeOptionKeys.mapNotNull { key ->
-            getThemeOption(context, key)?.let { Pair(key, it) }
+            getThemeOption(key)?.let { Pair(key, it) }
         }.filter {
-            it.second.available(context)
+            it.second != DynamicSystemTheme && it.second.available(context)
         }.filter {
             when (isInspecting) {
                 true -> !it.second.dynamic
@@ -347,7 +368,6 @@ fun ThemePicker(onDeleteCustomTheme: (String) -> Unit, onCustomTheme: () -> Unit
 
     val assetThemes = remember { ZipThemes.listAssets(context) }
 
-    val lifecycle = LocalLifecycleOwner.current
     Column {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             LazyVerticalGrid(
@@ -359,6 +379,47 @@ fun ThemePicker(onDeleteCustomTheme: (String) -> Unit, onCustomTheme: () -> Unit
                     Arrangement.Start
                 }
             ) {
+                if (followsSystem) {
+                    item(span = { GridItemSpan(maxCurrentLineSpan) }) {
+                        CompositionLocalProvider(LocalLayoutDirection provides originalDirection) {
+                            Column {
+                                ScreenTitle(stringResource(DynamicSystemTheme.name))
+                                Row {
+                                    TextButton(onClick = { editingLight = true }) {
+                                        Text(stringResource(R.string.theme_system_light))
+                                    }
+                                    TextButton(onClick = { editingLight = false }) {
+                                        Text(stringResource(R.string.theme_system_dark))
+                                    }
+                                }
+                                editedTheme?.let {
+                                    Text(
+                                        stringResource(
+                                            if (editingLight == true) R.string.theme_choose_system_light
+                                            else R.string.theme_choose_system_dark
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                    )
+                                    Row {
+                                        TextButton(onClick = { selectTheme("") }) {
+                                            Text(stringResource(R.string.theme_system_default))
+                                        }
+                                        TextButton(onClick = { editingLight = null }) {
+                                            Text(stringResource(android.R.string.cancel))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    item {
+                        ThemePreview(DynamicSystemTheme) {
+                            selectTheme(DynamicSystemTheme.key)
+                        }
+                    }
+                }
+
                 item(span = { GridItemSpan(maxCurrentLineSpan) }) {
                     ScreenTitle(stringResource(R.string.theme_settings_custom_themes))
                 }
@@ -368,9 +429,7 @@ fun ThemePicker(onDeleteCustomTheme: (String) -> Unit, onCustomTheme: () -> Unit
                     ZipThemePreview(name, isSelected = currentTheme == name.toSetting(), modifier = Modifier, onLongClick = {
                         onDeleteCustomTheme(name.name)
                     }) {
-                        lifecycle.lifecycleScope.launch {
-                            context.setSetting(THEME_KEY, name.toSetting())
-                        }
+                        selectTheme(name.toSetting())
                     }
                 }
 
@@ -390,9 +449,7 @@ fun ThemePicker(onDeleteCustomTheme: (String) -> Unit, onCustomTheme: () -> Unit
                 }
                 items(assetThemes) { name ->
                     ZipThemePreview(name, isSelected = currentTheme == name.toSetting(), modifier = Modifier, onLongClick = {}) {
-                        lifecycle.lifecycleScope.launch {
-                            context.setSetting(THEME_KEY, name.toSetting())
-                        }
+                        selectTheme(name.toSetting())
                     }
                 }
 
@@ -400,9 +457,7 @@ fun ThemePicker(onDeleteCustomTheme: (String) -> Unit, onCustomTheme: () -> Unit
                     val themeOption = availableThemeOptions[it].second
 
                     ThemePreview(themeOption, isSelected = themeOption.key == currentTheme) {
-                        lifecycle.lifecycleScope.launch {
-                            context.setSetting(THEME_KEY, themeOption.key)
-                        }
+                        selectTheme(themeOption.key)
                     }
                 }
 
@@ -410,7 +465,7 @@ fun ThemePicker(onDeleteCustomTheme: (String) -> Unit, onCustomTheme: () -> Unit
                 item(span = { GridItemSpan(maxCurrentLineSpan) }) { }
 
                 item(span = { GridItemSpan(maxCurrentLineSpan) }) {
-                    if(ZipThemes.ThemeFileName.fromSetting(currentTheme) == null) {
+                    if (editedTheme == null && ZipThemes.ThemeFileName.fromSetting(effectiveTheme.key) == null) {
                         CompositionLocalProvider(LocalLayoutDirection provides originalDirection) {
                             SettingToggleDataStore(
                                 title = stringResource(R.string.theme_settings_key_borders),

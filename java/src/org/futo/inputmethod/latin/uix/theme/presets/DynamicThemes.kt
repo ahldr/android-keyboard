@@ -1,6 +1,5 @@
 package org.futo.inputmethod.latin.uix.theme.presets
 
-import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
@@ -14,20 +13,14 @@ import org.futo.inputmethod.latin.uix.wrapLightColorScheme
 val DynamicSystemTheme = ThemeOption(
     dynamic = true,
     key = "DynamicSystem",
-    name = R.string.theme_dynamic_system,
-    available = { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S },
+    name = R.string.theme_follow_system,
+    available = { true },
     obtainColors = {
-        if(Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            throw IllegalStateException("DynamicSystemTheme obtainColors called when available() == false")
-        }
 
         val isLight = (it.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_NO
 
-        when {
-            isLight -> wrapLightColorScheme(dynamicLightColorScheme(it))
-            else -> wrapDarkColorScheme(dynamicDarkColorScheme(it))
-        }
+        systemThemeDefault(it, isLight).obtainColors(it)
     }
 )
 
@@ -58,3 +51,8 @@ val DynamicLightTheme = ThemeOption(
         wrapLightColorScheme(dynamicLightColorScheme(it))
     }
 )
+
+fun systemThemeDefault(context: Context, light: Boolean): ThemeOption {
+    val dynamic = if (light) DynamicLightTheme else DynamicDarkTheme
+    return if (dynamic.available(context)) dynamic else if (light) DefaultLightScheme else DefaultDarkScheme
+}
